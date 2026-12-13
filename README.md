@@ -4,15 +4,26 @@ Use `mx` to track missions, search their history and retrieve project guidance. 
 
 ## Install
 
-Use Bash, Rust with Cargo, and a C compiler for SQLite. From the checkout:
+On macOS or Linux (glibc 2.35 or later, with `getconf`), use Bash, curl and `sha256sum` or `shasum`. Prebuilt binaries support x86_64 and arm64. You don't need Rust, Cargo or a compiler.
 
 ```sh
+git clone https://github.com/vixone/mission-stack.git
+cd mission-stack
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
 mx version
 ```
 
-This builds a model-free `mx` in `~/.local/bin` and copies the [mission protocol](protocol/Missions.md) to `~/Missions.md` only if missing. It does not configure a harness or migrate an existing database. Keep `~/.missions` private. Its SQLite files hold plaintext.
+The installer downloads the model-free `mx` for the version in `mx/Cargo.toml` from [GitHub Releases](https://github.com/vixone/mission-stack/releases). It checks the binary against the release's `SHA256SUMS` and runs `mx version` before replacing `~/.local/bin/mx`. A failed download or check stops the install. It never falls back to compilation.
+
+- To select a specific release, run `./install.sh --version 0.1.0`. This selects the executable only. Use a matching checkout for the protocol and Pi adapter.
+- To build this checkout instead, run `./install.sh --source`. You need Rust, Cargo and a C compiler for bundled SQLite. You can combine either mode with `--semantic` and `--pi`.
+
+The installer copies the [mission protocol](protocol/Missions.md) to `~/Missions.md` only if missing. It never migrates an existing database. Pi registration is opt-in. Keep `~/.missions` private. Its SQLite files hold plaintext.
+
+### Windows x86_64
+
+Download `mx-x86_64-pc-windows-msvc.exe` and `SHA256SUMS` from the [same release](https://github.com/vixone/mission-stack/releases/latest). For local inference, choose `mx-x86_64-pc-windows-msvc-semantic.exe` instead. In PowerShell, compare `Get-FileHash .\mx-x86_64-pc-windows-msvc.exe -Algorithm SHA256` with the entry for your file. If they match, rename it to `mx.exe`, put it on `PATH` and run `mx version`. A manual download installs only the CLI.
 
 Prefer a container? [Run mx with Docker Desktop](mx/DOCKER.md) on Windows, macOS or Linux. The CLI uses a named volume. It does not install or enroll Pi.
 
@@ -49,8 +60,7 @@ For an existing store, back it up and verify all clients support schema v2 befor
 
 ### Semantic recall and duplicate checks
 
-Use `./install.sh --semantic` or build with
-`cargo build --locked --release --manifest-path mx/Cargo.toml --features semantic`.
+Run `./install.sh --semantic` to download the Candle variant or `./install.sh --source --semantic` to compile it. Neither includes model weights.
 Candle runs in a bounded worker of the same executable. Set
 `MEMORY_MODEL_DIR` to a directory containing
 `fast-bge-base-en-v1.5/{config.json,tokenizer.json,model.safetensors}`
@@ -100,7 +110,7 @@ Give the agent the protocol and the relevant directories under [skills](skills/)
 
 ### Optional Pi adapter
 
-With Pi and a Node.js release supporting `node:sqlite` installed, run `./install.sh --pi`. This also registers this checkout in Pi settings and installs the Node maintenance worker. Keep the checkout in place. Restart Pi or run `/reload`. The [adapter](adapters/pi/) adds `/start`, `/focus`, `/land`, `/continue` and memory tools. Registration does not enable automatic memory delivery. Automatic recall
+With Pi and a Node.js release supporting `node:sqlite` installed, run `./install.sh --pi` or `./install.sh --semantic --pi`. This also registers this checkout in Pi settings and installs the Node maintenance worker. Keep the checkout in place. Restart Pi or run `/reload`. The [adapter](adapters/pi/) adds `/start`, `/focus`, `/land`, `/continue` and memory tools. Registration does not enable automatic memory delivery. Automatic recall
 and scheduled maintenance still require the private enrollment marker.
 Set `MS_MEMORY_ENGINE=disabled` to opt out. The Pi write hook blocks merge
 and likely verdicts. If a check fails it warns but allows the command, so
@@ -110,10 +120,14 @@ If replacing an older combined package, remove its registration before loading t
 
 ## Verify
 
+Run `scripts/test-portable-install.sh` to test a release install and upgrade in a disposable home with Cargo, Rust, Go and Node blocked. Pass `--semantic` to test the Candle binary without weights.
+
+For source builds:
+
 ```sh
 cargo test --locked --manifest-path mx/Cargo.toml
 cargo test --locked --manifest-path mx/Cargo.toml --features semantic
-scripts/test-portable-install.sh
+scripts/test-portable-install.sh --source
 ```
 
 For the optional adapter, run `npm ci`, `npm run typecheck` and `npm test`.

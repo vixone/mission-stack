@@ -9,11 +9,29 @@ trap 'rm -rf "$sandbox"' EXIT
 export HOME="$sandbox" MX_DB="$sandbox/mx.db" MX_BACKUP_DIR="$sandbox/backup"
 export MX_TARGET_DIR="$sandbox/target" PATH="$sandbox/shims:$PATH"
 mkdir -p "$sandbox/shims"
-for command in go node; do
+# Native CI exercises the installer before publication. Only replace transport.
+if [[ -n ${MX_TEST_RELEASE_DIR:-} ]]; then
+  (cd "$MX_TEST_RELEASE_DIR" && shasum -a 256 mx-*) > "$sandbox/SHA256SUMS"
+  cat > "$sandbox/shims/curl" <<'SH'
+#!/usr/bin/env bash
+set -eu
+while [[ $1 != --output ]]; do shift; done
+asset=${3##*/}
+if [[ $asset == SHA256SUMS ]]; then
+  cp "$HOME/SHA256SUMS" "$2"
+else
+  cp "$MX_TEST_RELEASE_DIR/$asset" "$2"
+fi
+SH
+  chmod +x "$sandbox/shims/curl"
+fi
+blocked=(go node)
+if [[ " $* " != *' --source '* ]]; then blocked+=(cargo rustc cc); fi
+for command in "${blocked[@]}"; do
   printf '#!/bin/sh\nexit 91\n' > "$sandbox/shims/$command"
   chmod +x "$sandbox/shims/$command"
 done
-./install.sh
+./install.sh "$@"
 mx="$HOME/.local/bin/mx"
 [[ -x "$mx" && ! -e "$HOME/.local/bin/memory-server" ]]
 id=$("$mx" create 'Portable install smoke test' --type epic --silent)
@@ -28,6 +46,6 @@ grep -q '"outcome":"ok"' <<< "$hits"
 grep -q "\"id\":\"$id\"" <<< "$hits"
 [[ ! -e "$HOME/.pi" ]]
 printf 'custom\n' > "$HOME/Missions.md"
-./install.sh
+./install.sh "$@"
 grep -qx custom "$HOME/Missions.md"
 [[ ! -e "$HOME/.pi" ]]

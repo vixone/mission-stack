@@ -1,0 +1,70 @@
+name: Release mx
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and smoke-test both variants
+        shell: bash
+        run: bash scripts/build-release.sh "$GITHUB_REF_NAME" '${{ matrix.target }}' dist
+      - name: Test release installs and upgrades without a compiler
+        if: runner.os != 'Windows'
+        env:
+          MX_TEST_RELEASE_DIR: ${{ github.workspace }}/dist
+        run: |
+          scripts/test-portable-install.sh
+          scripts/test-portable-install.sh --semantic
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mx-${{ matrix.target }}
+          path: dist/mx-*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mx-*
+          merge-multiple: true
+          path: dist
+      - name: Check completeness and publish binaries with SHA-256 sums
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets=(mx-{x86_64,aarch64}-unknown-linux-gnu{,-semantic}
+                  mx-{x86_64,aarch64}-apple-darwin{,-semantic}
+                  mx-x86_64-pc-windows-msvc{,-semantic}.exe)
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          sha256sum "${assets[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "mx $GITHUB_REF_NAME" --notes "Choose your platform's mx binary or the -semantic variant for local Candle inference. Model weights are not included. Verify downloads against SHA256SUMS. See the [installation instructions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#install)." \
+            SHA256SUMS "${assets[@]}"
