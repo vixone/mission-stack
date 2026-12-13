@@ -11,8 +11,9 @@ import { defaultMxDb, openStore } from "../../../../lib/mx-store.ts";
 const key = "mission-goal";
 const emptyBackoff = 3;
 const retryBackoff = 8;
+const dispatchTimeout = 10000;
 type State = { id: string; progress: GoalProgress };
-type Goal = State & { ctx: ExtensionContext; emptyRuns: number; owned: boolean; recovery?: string };
+type Goal = State & { ctx: ExtensionContext; emptyRuns: number; owned: boolean; reachedSettlement: boolean; recovery?: string };
 type Reload = State & { session: string; file?: string; leaf: string };
 // Reload keeps the same SessionManager. Quit instead leaves a single-use
 // local marker. An imported session transcript alone cannot enable execution.
@@ -71,13 +72,17 @@ export default function missionGoal(pi: ExtensionAPI) {
 	registerWorkflow(pi, () => active?.ctx);
 	const carry = registerGoalCarry(pi, () => active);
 
-	function stop(message?: string, level: "info" | "warning" = "warning") {
+	function stop(message?: string, level: "info" | "warning" | "error" = "warning") {
 		clearWake();
 		const goal = active;
 		active = undefined;
 		carry.revoke();
 		goal?.ctx.ui.setStatus(key, undefined);
 		if (message) goal?.ctx.ui.notify(message, level);
+	}
+
+	function fail(goal: Goal, reason: string) {
+		if (active === goal) stop(`Mission goal stopped: ${goal.id} ${reason} Run /mission-goal to resume after fixing the error.`, "error");
 	}
 
 	function protectGoal() {
@@ -112,29 +117,43 @@ export default function missionGoal(pi: ExtensionAPI) {
 				return true;
 			}
 			stop(`Mission goal complete: ${goal.id} and all descendants are closed.`, "info");
-		} catch {
-			goal.recovery = "Could not verify the epic in mx. Check mx access and recover before changing any work.";
-			return true;
+		} catch (error) {
+			fail(goal, `could not be verified in mx: ${error}.`);
 		}
 		return false;
 	}
 
 	// A timer is owned by this exact goal. A real turn supersedes the wakeup.
-	function resume(goal: Goal, delay = 100) {
+	function schedule(goal: Goal, delay: number, run: () => void) {
 		if (wake || active !== goal) return;
 		wake = setTimeout(() => {
 			wake = undefined;
-			if (active !== goal || !runnable(goal)) return;
+			if (active === goal) run();
+		}, delay);
+		wake.unref();
+	}
+
+	function dispatch(goal: Goal, display: boolean) {
+		// sendMessage does not expose its rejection. If startup never reaches
+		// the context hook, stop when Pi is idle instead of submitting again.
+		const check = () => {
+			if (!goal.ctx.isIdle()) schedule(goal, 1000, check);
+			else fail(goal, "could not start a turn. Check the Pi error.");
+		};
+		schedule(goal, dispatchTimeout, check);
+		pi.sendMessage({ ...marker(goal.id), display }, { triggerTurn: true });
+	}
+
+	function resume(goal: Goal, delay = 100) {
+		schedule(goal, delay, () => {
+			if (!runnable(goal)) return;
 			const { ctx } = goal;
 			if (yielding() || !ctx.isIdle() || ctx.hasPendingMessages()) {
 				resume(goal, 1000);
 				return;
 			}
-			// A failed dispatch (e.g. unavailable model) can miss all turn hooks.
-			resume(goal, 10000);
-			pi.sendMessage(marker(goal.id), { triggerTurn: true });
-		}, delay);
-		wake.unref();
+			dispatch(goal, false);
+		});
 	}
 
 	// Count only autonomous restarts, never individual model requests during work.
@@ -149,7 +168,7 @@ export default function missionGoal(pi: ExtensionAPI) {
 
 	function start(ctx: ExtensionContext, { id, progress }: State, mode: "command" | "reload" | "handover") {
 		if (workflowBusy(pi, ctx)) return ctx.ui.notify("Stop the other active workflow before using /mission-goal.", "warning");
-		const goal: Goal = { ctx, id, progress, emptyRuns: 0, owned: false };
+		const goal: Goal = { ctx, id, progress, emptyRuns: 0, owned: false, reachedSettlement: false };
 		active = goal;
 		if (!runnable(goal)) return;
 		if (mode === "handover") goal.progress = { ...goal.progress, retries: goal.progress.retries + 1 };
@@ -165,8 +184,7 @@ export default function missionGoal(pi: ExtensionAPI) {
 			resume(goal);
 			return;
 		}
-		resume(goal, 10000);
-		pi.sendMessage({ ...marker(id), display: true }, { triggerTurn: true });
+		dispatch(goal, true);
 	}
 
 	pi.events.on("mission-stack:goal-lock", reply => {
@@ -227,8 +245,10 @@ export default function missionGoal(pi: ExtensionAPI) {
 	});
 	pi.on("context", event => {
 		const goal = active;
-		if (!goal || yielding() || !runnable(goal)) return;
+		if (!goal) return;
 		clearWake();
+		goal.reachedSettlement = false;
+		if (yielding() || !runnable(goal)) return;
 		goal.owned = true;
 		const messages = event.messages;
 		const index = messages.findLastIndex(m => m.role === "custom" && m.customType === key && m.details === goal.id);
@@ -241,11 +261,23 @@ export default function missionGoal(pi: ExtensionAPI) {
 		}
 		return { messages };
 	});
+	pi.on("session_compact_failed", event => {
+		if (active && !event.aborted && event.reason !== "manual") {
+			fail(active, "hit an automatic compaction error. Check the Pi error.");
+		}
+	});
 	pi.on("tool_execution_start", () => { if (active) active.emptyRuns = -1; });
 	pi.on("agent_before_settle", (event, ctx) => {
 		const goal = active;
-		if (!goal || yielding()) return;
+		if (!goal) return;
+		goal.reachedSettlement = true;
 		if (ctx.signal?.aborted) return;
+		// Pi has already tried any built-in recovery by this boundary.
+		if (event.outcome === "error") {
+			fail(goal, "hit a terminal model error. Check the Pi error.");
+			return;
+		}
+		if (yielding()) return;
 		if (event.outcome !== "completed") {
 			goal.progress = { ...goal.progress, retries: goal.progress.retries + 1 };
 			resume(goal, 1000 * 2 ** Math.min(goal.progress.retries, 8));
@@ -259,9 +291,19 @@ export default function missionGoal(pi: ExtensionAPI) {
 			continue: true,
 		};
 	});
-	// Escape cancels the turn, not the mission. This also covers runs
-	// that bypass agent_before_settle during abort or compaction.
-	pi.on("agent_settled", () => { if (active) resume(active); });
+	pi.on("agent_settled", event => {
+		const goal = active;
+		if (!goal) return;
+		// Escape cancels the turn, not the mission. A thrown run can also
+		// skip agent_before_settle, but it does not mark the run as aborted.
+		if (event.aborted) clearWake();
+		else if (!goal.reachedSettlement) {
+			fail(goal, "failed before settlement. Check the Pi error.");
+			return;
+		}
+		goal.reachedSettlement = false;
+		resume(goal);
+	});
 	pi.registerCommand(key, {
 		description: "Work the focused mx mission through closure. /mission-goal [status|off]",
 		async handler(args, ctx) {
