@@ -1,0 +1,14 @@
+{
+  "schema": "contracts-snapshot-v1",
+  "purpose": "Pi preview and remember gate consume the same mx memory-v2 duplicate verdict.",
+  "duplicate_tiers": {
+    "canonical": { "merge": 0.96, "likely": 0.93, "related": 0.9, "embedding": "passage", "source": "mx/src/memory/duplicate.rs and Pi memory-contract.ts" },
+    "advertised_in_tool_description": { "merge": 0.96, "likely": 0.93, "related": 0.9 },
+    "write_gate": { "blocks_on": ["merge", "likely"], "source": "remember-gate.ts consumes the verdict from mx memory check-duplicate --json" }
+  },
+  "search_filters": {
+    "advertised_params": ["query", "domain", "type_filter"],
+    "forwarded_to_binary": ["query", "domain", "type_filter"],
+    "source": "memory-client.ts forwards --query, --domain and --kind to mx memory lookup"
+  }
+}

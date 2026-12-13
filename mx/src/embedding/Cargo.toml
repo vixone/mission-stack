@@ -1,0 +1,31 @@
+[package]
+name = "mx-embedding"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+path = "shared.rs"
+
+[features]
+candle = ["dep:candle-core", "dep:candle-nn", "dep:candle-transformers", "dep:safetensors", "dep:sha2"]
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"] }
+candle-core = { version = "=0.11.1", optional = true }
+candle-nn = { version = "=0.11.1", optional = true }
+candle-transformers = { version = "=0.11.1", optional = true }
+safetensors = { version = "=0.8.0", optional = true }
+sha2 = { version = "0.10", optional = true }
+
+[target.'cfg(all(target_arch = "aarch64", target_os = "macos"))'.dependencies]
+candle-core = { version = "=0.11.1", features = ["accelerate"], optional = true }
+
+# sha2 0.10 gates runtime ARM SHA-256 detection on asm. Without it, hashing
+# the checkpoint takes ~600 ms of the worker's four-second budget on M1 Pro.
+[target.'cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))'.dependencies]
+sha2 = { version = "0.10", features = ["asm"], optional = true }

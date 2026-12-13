@@ -1,0 +1,10 @@
+*
+!Cargo.toml
+!Cargo.lock
+!src/
+src/**
+!src/**/
+!src/**/*.rs
+!src/**/*.sql
+!src/memory/domains.json
+!src/embedding/Cargo.toml

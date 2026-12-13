@@ -1,0 +1,37 @@
+{
+  "name": "mission-stack",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Local mission tracking and memory with an optional Pi adapter.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./adapters/pi/extensions/*/index.ts"
+    ],
+    "skills": [
+      "./skills/*"
+    ]
+  },
+  "scripts": {
+    "test": "TSX_TSCONFIG_PATH=tsconfig.test.json tsx --test tests/*.test.ts tests/*.test.mjs scripts/*.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "verify:land": "node scripts/verify-land-runtime.mjs",
+    "test:memory": "node scripts/memory-eval.mjs"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "^1.4.0",
+    "@earendil-works/pi-coding-agent": "^1.4.0",
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typebox": "^1.4.3",
+    "typescript": "^7.0.2"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  }
+}

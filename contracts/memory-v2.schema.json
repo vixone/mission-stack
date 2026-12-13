@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Memory v2 response",
+  "type": "object",
+  "required": ["contract_version", "outcome", "hits"],
+  "properties": {
+    "contract_version": { "const": "memory-v2" },
+    "outcome": { "enum": ["ok", "empty", "degraded", "unavailable", "error"] },
+    "hits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "revision", "claim", "rationale", "applies_when", "source", "kind"],
+        "properties": {
+          "id": { "type": "string" },
+          "revision": { "type": "integer", "minimum": 0 },
+          "claim": { "type": "string" },
+          "rationale": { "type": "string" },
+          "applies_when": { "type": "string" },
+          "source": { "type": "string" },
+          "project": { "type": "string" },
+          "kind": { "type": "string" },
+          "historical": { "type": "boolean" },
+          "title": { "type": "string" },
+          "metadata": { "type": "object" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "error": { "type": "string" },
+    "duplicate": {
+      "type": "object",
+      "required": ["verdict", "top_score", "tiers", "matches"],
+      "properties": {
+        "verdict": { "enum": ["existing_key", "merge", "likely", "related", "none"] },
+        "top_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "tiers": { "const": { "merge": 0.96, "likely": 0.93, "related": 0.9 } },
+        "proposed_key": { "type": "string", "minLength": 1 },
+        "exact_key": {
+          "$ref": "#/$defs/match",
+          "properties": { "tier": { "const": "existing_key" }, "score": { "const": 1 } }
+        },
+        "matches": {
+          "type": "array", "maxItems": 5,
+          "items": { "$ref": "#/$defs/match", "properties": { "tier": { "enum": ["merge", "likely", "related"] } } }
+        }
+      },
+      "if": { "properties": { "verdict": { "const": "existing_key" } } },
+      "then": { "required": ["proposed_key", "exact_key"] },
+      "else": { "not": { "required": ["exact_key"] } },
+      "additionalProperties": false
+    },
+    "status": {
+      "type": "object",
+      "required": ["verified", "pending", "source", "checked"],
+      "properties": {
+        "verified": { "type": "boolean" },
+        "pending": { "type": "integer", "minimum": 0 },
+        "source": { "type": "string", "description": "Rust export generation of the verified mx snapshot, if available." },
+        "checked": { "type": "string", "description": "For verified status, the matching Rust export generation sealed in the index." },
+        "checked_at": { "type": "string", "format": "date-time" },
+        "vectors": { "$ref": "#/$defs/coverage" },
+        "lesson_vectors": { "$ref": "#/$defs/coverage" }
+      },
+      "additionalProperties": false
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "reason"],
+        "properties": {
+          "id": { "type": "string" },
+          "reason": { "type": "string" },
+          "terms": { "type": "integer", "minimum": 0 },
+          "coverage": { "type": "number", "minimum": 0, "maximum": 1 },
+          "cosine": { "type": "number", "minimum": -1, "maximum": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "semantic": { "type": "string" }
+  },
+  "$defs": {
+    "coverage": {
+      "type": "object",
+      "required": ["state", "present", "pending"],
+      "properties": {
+        "state": { "enum": ["ready", "partial", "unavailable", "invalid"] },
+        "present": { "type": "integer", "minimum": 0 },
+        "pending": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "match": {
+      "type": "object",
+      "required": ["type", "key", "score", "excerpt", "provenance", "tier"],
+      "properties": {
+        "type": { "const": "lesson" },
+        "key": { "type": "string", "minLength": 1 },
+        "score": { "type": "number", "minimum": 0.9, "maximum": 1 },
+        "excerpt": { "type": "string" },
+        "provenance": { "const": "bd:lesson" },
+        "tier": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["duplicate"] },
+      "then": {
+        "properties": { "outcome": { "const": "ok" }, "hits": { "maxItems": 0 } },
+        "not": { "required": ["error"] }
+      }
+    },
+    {
+      "if": { "properties": { "outcome": { "enum": ["degraded", "unavailable", "error"] } } },
+      "then": { "required": ["error"] }
+    },
+    {
+      "if": { "properties": { "outcome": { "enum": ["empty", "unavailable", "error"] } } },
+      "then": { "properties": { "hits": { "maxItems": 0 } } }
+    }
+  ],
+  "additionalProperties": false
+}

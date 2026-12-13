@@ -1,0 +1,14 @@
+{
+  "contract_version": "memory-v2",
+  "outcome": "ok",
+  "hits": [],
+  "duplicate": {
+    "proposed_key": "eks-nodegroup-taint-waves",
+    "verdict": "merge",
+    "top_score": 0.9712,
+    "tiers": { "merge": 0.96, "likely": 0.93, "related": 0.9 },
+    "matches": [
+      { "type": "lesson", "key": "eks-nodegroup-taint-rollout", "score": 0.9712, "excerpt": "Roll node taints in waves.", "provenance": "bd:lesson", "tier": "merge" }
+    ]
+  }
+}

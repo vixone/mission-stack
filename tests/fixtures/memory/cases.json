@@ -1,0 +1,131 @@
+[
+  {
+    "id": 1,
+    "query": "macOS PTY integration tests drain the master before waiting for exit",
+    "expected": [
+      "macos-pty-drain-before-wait"
+    ],
+    "project": "alpha",
+    "mode": "recall",
+    "first": true
+  },
+  {
+    "id": 2,
+    "query": "Why does a child process on Apple laptops hang on shutdown unless I keep reading its pseudoterminal output?",
+    "expected": [
+      "macos-pty-drain-before-wait"
+    ],
+    "project": "alpha",
+    "mode": "recall"
+  },
+  {
+    "id": 3,
+    "query": "mission-ambl.2",
+    "expected": [
+      "mission-ambl.2"
+    ],
+    "project": "alpha",
+    "mode": "archive",
+    "first": true
+  },
+  {
+    "id": 4,
+    "query": "penguin migration routes Antarctica",
+    "expected": [],
+    "project": "alpha",
+    "mode": "recall"
+  },
+  {
+    "id": 5,
+    "query": "What is the memory server retention period for deleted lessons on planet Zorblax?",
+    "expected": [],
+    "project": "alpha",
+    "mode": "recall"
+  },
+  {
+    "id": 6,
+    "query": "memory_search relevance noisy ranking irrelevant lessons mission work retrieval evaluation",
+    "expected": [],
+    "project": "alpha",
+    "mode": "recall"
+  },
+  {
+    "id": 7,
+    "query": "zxqvblorpt999917",
+    "expected": [],
+    "project": "alpha",
+    "mode": "recall"
+  },
+  {
+    "id": 8,
+    "query": "Amber Orchard build silver staging directory",
+    "expected": [],
+    "project": "alpha",
+    "mode": "brief",
+    "forbidden": [
+      "beta-install"
+    ]
+  },
+  {
+    "id": 9,
+    "query": "legacy violet staging directory",
+    "expected": [],
+    "project": "alpha",
+    "mode": "recall",
+    "forbidden": [
+      "obsolete-install"
+    ]
+  },
+  {
+    "id": 10,
+    "query": "Orchid build isolated worktree and running preview",
+    "expected": [
+      "orchid-install"
+    ],
+    "project": "alpha",
+    "mode": "recall",
+    "first": true
+  },
+  {
+    "id": 11,
+    "query": "Nimbus red keypad",
+    "expected": [],
+    "project": "alpha",
+    "mode": "recall"
+  },
+  {
+    "id": 12,
+    "query": "catalog writer disk space before vacuuming the catalog database",
+    "expected": [
+      "store-vacuum"
+    ],
+    "project": "alpha",
+    "mode": "brief"
+  },
+  {
+    "id": 13,
+    "query": "Does the catalog writer speak Esperanto on Jupiter?",
+    "expected": [],
+    "project": "alpha",
+    "mode": "recall",
+    "holdout": true
+  },
+  {
+    "id": 14,
+    "query": "Which output must I drain before a macOS child exits during pseudoterminal tests?",
+    "expected": [
+      "macos-pty-drain-before-wait"
+    ],
+    "project": "beta",
+    "mode": "recall",
+    "holdout": true
+  },
+  {
+    "id": 15,
+    "query": "mission-ambl.299",
+    "expected": [],
+    "project": "alpha",
+    "mode": "archive",
+    "holdout": true
+  }
+]

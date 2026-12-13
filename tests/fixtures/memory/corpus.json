@@ -1,0 +1,65 @@
+{
+  "lessons": [
+    [
+      "macos-pty-drain-before-wait",
+      "In macOS PTY integration tests, drain the pseudoterminal master through terminal reset before waiting for child exit. Unread output can hang shutdown on Apple laptops.",
+      "transferable"
+    ],
+    [
+      "store-vacuum",
+      "Before vacuuming the catalog database, pause the catalog writer and verify disk space.",
+      "alpha"
+    ],
+    [
+      "beta-install",
+      "The Amber Orchard build uses a silver staging directory.",
+      "beta"
+    ],
+    [
+      "obsolete-install",
+      "The Orchid build uses a legacy violet staging directory.",
+      "alpha",
+      "superseded"
+    ],
+    [
+      "orchid-install",
+      "Use an isolated worktree for the Orchid build to avoid disturbing the running preview.",
+      "alpha"
+    ],
+    [
+      "search-cache",
+      "A missing embedding model cache prevents semantic memory lookup.",
+      "transferable"
+    ],
+    [
+      "archive-preview",
+      "Refreshing the gallery preview does not migrate workspaces.",
+      "beta"
+    ],
+    [
+      "unverified",
+      "The proposed Nimbus deployment requires a red keypad.",
+      "alpha",
+      "proposed"
+    ]
+  ],
+  "issues": [
+    [
+      "mission-ambl",
+      "Inspect the local memory model",
+      "Local model investigation"
+    ],
+    [
+      "mission-ambl.2",
+      "[finding] Missing local model",
+      "The memory index could not update because the embedding model was missing.",
+      "mission-ambl"
+    ],
+    [
+      "mission-ambl.3",
+      "[action] Restore the index",
+      "Rebuild the local keyword index.",
+      "mission-ambl"
+    ]
+  ]
+}
