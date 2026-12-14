@@ -49,13 +49,13 @@ function renderDuplicate(duplicate: DuplicateResult): string {
 }
 
 async function renderRelatedMissions(
-	hits: RecallHit[], project: string, exec: Parameters<typeof resolveMemoryProject>[0], options: SearchOptions,
+	hits: RecallHit[], project: string | null, exec: Parameters<typeof resolveMemoryProject>[0], options: SearchOptions,
 ): Promise<string> {
 	if (!hits.length) return "";
 	const store = openStore();
 	const groups = new Map<string, { title: string; sources: Set<string> }>();
 	for (const hit of hits) {
-		if (hit.project !== project || hit.revision !== 0) continue;
+		if ((project !== null && hit.project !== project) || hit.revision !== 0) continue;
 		let id = hit.source === `issue:${hit.id}` ? hit.id :
 			hit.source === `comment:${hit.id}` ? store.knowledgeCommentIssue(hit.id) : null;
 		const visited = new Set<string>();
@@ -76,11 +76,13 @@ async function renderRelatedMissions(
 		}
 	}
 	// A child can be associated with a project even when its epic isn't.
+	// Unassociated sessions search every project and label each epic instead.
 	const rows = await Promise.all([...groups].map(async ([id, group]) => {
 		const scope = await resolveMemoryProject(exec, { ...options, mission: id }, false);
 		if (!scope.ok) throw new Error(scope.error);
-		if (scope.project !== project) return "";
-		return `### ${id}: ${group.title}\nMatches: ${[...group.sources].join(", ")}`;
+		if (project !== null && scope.project !== project) return "";
+		const label = project === null && scope.project ? ` [${scope.project}]` : "";
+		return `### ${id}: ${group.title}${label}\nMatches: ${[...group.sources].join(", ")}`;
 	}));
 	return rows.filter(Boolean).join("\n\n");
 }
@@ -99,22 +101,23 @@ export function registerMemoryTools(pi: ExtensionAPI): void {
 		const mission = getFocusedMission(ctx?.sessionManager?.getBranch() ?? [])?.id;
 		const scope = await resolveMemoryProject(exec, { ...options, cwd: ctx?.cwd, mission });
 		if (!scope.ok) return scope;
-		if (!scope.project && mode === "archive") return { ok: false as const, error: "no mx knowledge project association for this repository or mission" };
+		// No association: archive searches every project and labels each hit.
+		const allProjects = !scope.project && mode === "archive";
 		const project = scope.project ?? "";
-		const result = await memory.lookup(query, { ...options, mode, cwd: ctx.cwd, project, diagnostic });
-		return result.ok ? { ...result, project } : result;
+		const result = await memory.lookup(query, { ...options, mode, cwd: ctx.cwd, project, diagnostic, allProjects });
+		return result.ok ? { ...result, project: allProjects ? null : project } : result;
 	}
 
 	async function explicit(label: string, ctx: ExtensionContext, query: string, mode: RecallMode, options: SearchOptions,
 		diagnostic?: boolean,
-		formatHits?: (hits: RecallHit[], project: string) => Promise<string>) {
+		formatHits?: (hits: RecallHit[], project: string | null) => Promise<string>) {
 		const result = await lookup(ctx, query, mode, options, diagnostic);
 		if (!result.ok || result.outcome === "unavailable" || result.outcome === "error") {
 			const error = result.error ?? "mx memory unavailable";
 			return { content: [{ type: "text" as const, text: `${label} failed: ${error}` }], details: { error }, isError: true };
 		}
 		const text = formatHits ? await formatHits(result.hits, result.project) : result.hits.map(hit => mode === "archive"
-			? `${hit.id}${hit.title ? `: ${hit.title}` : ""}\n${hit.claim}\nSource: ${hit.source}`
+			? `${hit.id}${hit.title ? `: ${hit.title}` : ""}${result.project === null && hit.project ? ` [${hit.project}]` : ""}\n${hit.claim}\nSource: ${hit.source}`
 			: renderRecallHit(hit)).join("\n\n");
 		const notice = result.outcome === "degraded" ? `Memory recall degraded${result.error ? `: ${result.error}` : "."}` : "";
 		const diagnostics = diagnostic ? result.diagnostics?.map(({ id, reason, terms, coverage, cosine }) =>
@@ -211,7 +214,7 @@ export function registerMemoryTools(pi: ExtensionAPI): void {
 		name: "memory_related_missions",
 		label: "Memory · Related Missions",
 		description:
-			"Search the associated project's mission history for prior work on a topic. Use for historical context, not durable guidance.",
+			"Search mission history for prior work on a topic. Uses the associated project, or every project when none is associated. Use for historical context, not durable guidance.",
 		promptSnippet:
 			"Find past missions related to a topic before starting overlapping work.",
 		parameters: Type.Object({

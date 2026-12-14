@@ -18,7 +18,7 @@ Candle considers meaning as well as keywords. For example, a search for *revert 
 ### macOS and Linux
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/vixone/mission-stack.git
+git clone --branch v0.1.1 --depth 1 https://github.com/vixone/mission-stack.git
 cd mission-stack
 ```
 
@@ -95,7 +95,7 @@ If `~/.local/bin` isn't already on your `PATH`, add the `export` line to your sh
 
 You'll need Git for the clone, Bash, curl and either `sha256sum` or `shasum`. Linux binaries require glibc 2.35 or later and the installer checks it with `getconf`.
 
-The installer selects the release matching your checkout. `./install.sh --version 0.1.0` pins only the executable. The protocol and Pi adapter still come from the checkout. If a download or check fails, the installer stops rather than compiling from source.
+The installer selects the release matching your checkout. `./install.sh --version 0.1.1` pins only the executable. The protocol and Pi adapter still come from the checkout. If a download or check fails, the installer stops rather than compiling from source.
 
 </details>
 

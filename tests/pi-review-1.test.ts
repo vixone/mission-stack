@@ -117,6 +117,32 @@ test("implicit decision search uses the scoped archive; explicit recall still wi
 	assert.deepEqual(modes, ["archive", "recall"]);
 });
 
+test("unassociated sessions search the archive across projects with labels", async t => {
+	enableExplicitTools(t);
+	seed(t);
+	const lookups: string[][] = [];
+	const pi = fakePi(async (command, args) => {
+		if (command === "git") return { code: 1, stdout: "", stderr: "" };
+		if (args.includes("mission-a")) return json({ project: "p", ambiguous: false });
+		if (args.includes("mission-b")) return json({ project: null, ambiguous: false });
+		if (args.includes("resolve")) return json({ project: null, ambiguous: false });
+		lookups.push(args);
+		const mode = args[args.indexOf("--mode") + 1];
+		return envelope(mode === "archive" ? [archiveHit("mission-a.2", "decision"), archiveHit("mission-b.1", "task", "")] : []);
+	});
+	registerMemoryTools(pi.api);
+	const text = (result: Awaited<ReturnType<typeof pi.call>>) =>
+		result.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n");
+	const search = text(await pi.call("memory_search", { query: "installer", mode: "archive" }));
+	assert.match(search, /mission-a\.2 \[p\]/);
+	assert.match(search, /mission-b\.1\n/);
+	const related = text(await pi.call("memory_related_missions", { query: "installer" }));
+	assert.match(related, /mission-a: Packaging \[p\]/);
+	assert.match(related, /mission-b: Unrelated project\n/);
+	await pi.call("memory_search", { query: "installer" });
+	assert.deepEqual(lookups.map(args => args.includes("--all-projects")), [true, true, false]);
+});
+
 test("related missions group matching children by scoped epic", async t => {
 	enableExplicitTools(t);
 	seed(t);

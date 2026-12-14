@@ -58,6 +58,8 @@ export type RecallOptions = SearchOptions & {
 	mission?: string;
 	diagnostic?: boolean;
 	noModel?: boolean;
+	/** Archive only: drop the project filter; `project` then only ranks. */
+	allProjects?: boolean;
 };
 
 export type ProjectResult = { ok: true; project: string | null } | { ok: false; error: string };
@@ -166,6 +168,7 @@ export function createMemoryClient(exec: ExecFn) {
 			if (opts.mission) args.push(...flag("--mission", opts.mission));
 			if (opts.diagnostic) args.push("--diagnostic");
 			if (opts.noModel) args.push("--no-model");
+			if (opts.allProjects) args.push("--all-projects");
 			return invokeV2(args, opts);
 		},
 

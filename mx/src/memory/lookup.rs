@@ -41,6 +41,10 @@ pub struct Request {
     /// Skip optional semantic lookup.
     #[arg(long)]
     pub no_model: bool,
+    /// Archive only: drop the project filter. --project then ranks its own
+    /// records first and --mission still restricts to that mission.
+    #[arg(long)]
+    pub all_projects: bool,
 }
 
 impl Default for Request {
@@ -54,6 +58,7 @@ impl Default for Request {
             kind: String::new(),
             diagnostic: false,
             no_model: false,
+            all_projects: false,
         }
     }
 }
@@ -348,6 +353,9 @@ fn prepare_scope(db: &Connection, req: &mut Request) -> Result<Option<String>> {
     if !matches!(req.mode.as_str(), "recall" | "archive" | "brief") {
         return Ok(Some(format!("unknown memory-v2 mode {:?}", req.mode)));
     }
+    if req.all_projects && req.mode != "archive" {
+        return Ok(Some("all_projects requires archive mode".to_owned()));
+    }
     if !req.project.is_empty()
         && !db.query_row(
             "SELECT EXISTS(SELECT 1 FROM item WHERE section='projects' AND payload->>'id'=?)",
@@ -465,7 +473,7 @@ fn rank(db: &Connection, req: &Request, registry: &Registry, limit: usize) -> Re
             gate.check(key, &v, row.get(3)?, filtered)?
         } else if filtered {
             Err("structured filter")
-        } else if v["ambiguous"] == true || project != req.project {
+        } else if !req.all_projects && (v["ambiguous"] == true || project != req.project) {
             Err("wrong or ambiguous project")
         } else if !req.mission.is_empty() && !in_mission(db, &v, knowledge, &req.mission)? {
             Err("wrong mission")
@@ -479,7 +487,7 @@ fn rank(db: &Connection, req: &Request, registry: &Registry, limit: usize) -> Re
                 if req.diagnostic
                     && !semantic_only
                     && v["ambiguous"] != true
-                    && (project.is_empty() || project == req.project)
+                    && (req.all_projects || project.is_empty() || project == req.project)
                 {
                     diagnostics.push(json!({"id":id,"reason":reason}));
                 }
@@ -548,7 +556,7 @@ fn rank(db: &Connection, req: &Request, registry: &Registry, limit: usize) -> Re
         }
     } else if !query.expression.is_empty() {
         let scope = if archive {
-            "project=?2"
+            "(project=?2 OR ?3)"
         } else {
             "latest AND project IN ('',?2)"
         };
@@ -556,7 +564,15 @@ fn rank(db: &Connection, req: &Request, registry: &Registry, limit: usize) -> Re
             "SELECT key,payload,e.body,latest FROM search JOIN entries e ON e.seq=search.rowid
              WHERE search MATCH ?1 AND {scope} ORDER BY bm25(search),key"
         ))?;
-        let mut rows = stmt.query([&query.expression, &req.project])?;
+        let mut rows = if archive {
+            stmt.query(rusqlite::params![
+                &query.expression,
+                &req.project,
+                req.all_projects
+            ])?
+        } else {
+            stmt.query([&query.expression, &req.project])?
+        };
         while let Some(row) = rows.next()? {
             let key = row.get_ref(0)?.as_str()?;
             consider(row, scores.remove(key).unwrap_or_default(), false)?;
