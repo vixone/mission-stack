@@ -133,6 +133,110 @@ fn scoped_archive_and_installed_domains() {
 }
 
 #[test]
+fn all_projects_archive_widens_scope_and_composes() {
+    let e = Env::new();
+    let alpha = e.epic("Amber orchard alpha");
+    let beta = e.epic("Amber orchard beta");
+    let loose = e.epic("Amber orchard loose");
+    e.ok(&["knowledge", "init"]);
+    for (project, mission) in [("alpha", &alpha), ("beta", &beta)] {
+        e.ok(&[
+            "knowledge",
+            "associate",
+            "--project",
+            project,
+            "--mission",
+            mission,
+        ]);
+    }
+    e.ok(&["memory", "rebuild"]);
+    let lookup = |extra: &[&str]| {
+        let mut args = vec![
+            "memory",
+            "lookup",
+            "--mode",
+            "archive",
+            "--query",
+            "amber orchard",
+            "--no-model",
+            "--json",
+        ];
+        args.extend_from_slice(extra);
+        e.json(&args)
+    };
+    let ids = |v: &Value| -> Vec<String> {
+        v["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // Default archive stays scoped to unassociated records.
+    assert_eq!(ids(&lookup(&[])), vec![loose.clone()]);
+    // Widened: every project, each hit labeled with its own project.
+    let all = lookup(&["--all-projects"]);
+    let mut found = ids(&all);
+    found.sort();
+    let mut expected = vec![alpha.clone(), beta.clone(), loose.clone()];
+    expected.sort();
+    assert_eq!(found, expected);
+    let label = |id: &str| {
+        all["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["id"] == id)
+            .unwrap()["project"]
+            .clone()
+    };
+    assert_eq!(label(&alpha), "alpha");
+    assert_eq!(label(&beta), "beta");
+    assert_eq!(label(&loose), Value::Null);
+    // --project keeps validating and ranks its records first.
+    let ranked = lookup(&["--all-projects", "--project", "beta"]);
+    assert_eq!(ids(&ranked).len(), 3);
+    assert_eq!(ids(&ranked)[0], beta);
+    let failed = |args: &[&str]| {
+        let out = e.run(args);
+        assert_ne!(out.code, 0);
+        serde_json::from_str::<Value>(&out.stdout).unwrap()["outcome"].clone()
+    };
+    assert_eq!(
+        failed(&[
+            "memory",
+            "lookup",
+            "--mode",
+            "archive",
+            "--query",
+            "amber",
+            "--all-projects",
+            "--project",
+            "nope",
+            "--json",
+        ]),
+        "error"
+    );
+    // --mission still restricts.
+    assert_eq!(
+        ids(&lookup(&["--all-projects", "--mission", &alpha])),
+        vec![alpha.clone()]
+    );
+    // Recall guidance scope is not widened.
+    let recall = failed(&[
+        "memory",
+        "lookup",
+        "--mode",
+        "recall",
+        "--query",
+        "amber",
+        "--all-projects",
+        "--json",
+    ]);
+    assert_eq!(recall, "error");
+}
+
+#[test]
 fn next_writer_discards_only_its_recorded_stage() {
     let e = Env::new();
     e.epic("work");
