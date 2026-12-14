@@ -769,9 +769,10 @@ export function registerContinuation(pi: ExtensionAPI, options: ContinueRegistra
 						binding.childSessionFile === replacementSessionFile && typeof kickoff === "string";
 					const useReceipt = binding && provenTarget && receiptCapable(next);
 					if (binding && !useReceipt) next.ui.notify("Auto mission scope retained but paused: no per-call kickoff proof. To rearm, run " + rearmCommand, "warning");
+					// A session_start handler can start a turn before this callback sends the handover.
 					const deliveryResult = binding && useReceipt && typeof kickoff === "string"
 						? next.sendUserMessageWithReceipt(kickoff, binding)
-						: next.sendUserMessage(kickoff);
+						: next.sendUserMessage(kickoff, { deliverAs: "followUp" });
 					delivery = "sent";
 					if (useReceipt) {
 						// A rejected receipt may follow a delivered kickoff. Never replay it
