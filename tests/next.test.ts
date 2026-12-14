@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import {
 	buildNextPrompt,
@@ -104,7 +105,7 @@ function harness(opts: { focus?: { id: string } | null; reply: string; aborted?:
 			return show;
 		},
 	});
-	const out: { newSession?: any; firstPrompt?: any; editor?: string; seededBeforeSession?: string[] } = {};
+	const out: { newSession?: any; firstPrompt?: any; firstDelivery?: Parameters<ExtensionAPI["sendUserMessage"]>[1]; editor?: string; seededBeforeSession?: string[] } = {};
 	const emit = (name: string, e: any) => (hooks.get(name) ?? []).forEach((h) => h(e));
 	const emitBus = (topic: string, data: any) => {
 		events.push({ topic, data });
@@ -172,9 +173,10 @@ function harness(opts: { focus?: { id: string } | null; reply: string; aborted?:
 			out.seededBeforeSession = seeded.map((e) => e.customType);
 			await o.withSession({
 				ui: { setEditorText: (t: string) => (out.editor = t), notify: () => {} },
-				sendUserMessage: async (t: string) => {
+				sendUserMessage: async (...[content, delivery]: Parameters<ExtensionAPI["sendUserMessage"]>) => {
 					if (opts.deliveryError) throw opts.deliveryError;
-					out.firstPrompt = t;
+					out.firstPrompt = content;
+					out.firstDelivery = delivery;
 				},
 			});
 			return { cancelled: false };
@@ -431,6 +433,8 @@ test("/continue writes handover, notes the focused mission and auto-sends it", a
 	const first = h.out.firstPrompt!;
 	assert.equal(parseResumeIntent(first), "mission-abc");
 	assert.match(first, /## Goal\nShip it/);
+	assert.deepEqual(h.out.firstDelivery, { deliverAs: "followUp" }, "a startup inbox turn must not block delivery");
+	assert.equal(h.out.editor, undefined);
 	assert.match(first, /- branch: feature\/x/);
 	assert.match(first, /M a\.ts/);
 	const note = h.execs.find((e) => e[0] === "mx");
