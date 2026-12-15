@@ -13,7 +13,7 @@ const emptyBackoff = 3;
 const retryBackoff = 8;
 const dispatchTimeout = 10000;
 type State = { id: string; progress: GoalProgress };
-type Goal = State & { ctx: ExtensionContext; emptyRuns: number; owned: boolean; reachedSettlement: boolean; recovery?: string };
+type Goal = State & { ctx: ExtensionContext; emptyRuns: number; owned: boolean; reachedSettlement: boolean; failedTurn: boolean; recovery?: string };
 type Reload = State & { session: string; file?: string; leaf: string };
 // Reload keeps the same SessionManager. Quit instead leaves a single-use
 // local marker. An imported session transcript alone cannot enable execution.
@@ -168,7 +168,7 @@ export default function missionGoal(pi: ExtensionAPI) {
 
 	function start(ctx: ExtensionContext, { id, progress }: State, mode: "command" | "reload" | "handover") {
 		if (workflowBusy(pi, ctx)) return ctx.ui.notify("Stop the other active workflow before using /mission-goal.", "warning");
-		const goal: Goal = { ctx, id, progress, emptyRuns: 0, owned: false, reachedSettlement: false };
+		const goal: Goal = { ctx, id, progress, emptyRuns: 0, owned: false, reachedSettlement: false, failedTurn: false };
 		active = goal;
 		if (!runnable(goal)) return;
 		if (mode === "handover") goal.progress = { ...goal.progress, retries: goal.progress.retries + 1 };
@@ -267,6 +267,7 @@ export default function missionGoal(pi: ExtensionAPI) {
 		}
 	});
 	pi.on("tool_execution_start", () => { if (active) active.emptyRuns = -1; });
+	pi.on("turn_end", event => { if (active) active.failedTurn = event.outcome === "error"; });
 	pi.on("agent_before_settle", (event, ctx) => {
 		const goal = active;
 		if (!goal) return;
@@ -296,8 +297,18 @@ export default function missionGoal(pi: ExtensionAPI) {
 		if (!goal) return;
 		// Escape cancels the turn, not the mission. A thrown run can also
 		// skip agent_before_settle, but it does not mark the run as aborted.
-		if (event.aborted) clearWake();
-		else if (!goal.reachedSettlement) {
+		const failedTurn = goal.failedTurn;
+		goal.failedTurn = false;
+		if (event.aborted) {
+			clearWake();
+			// Another extension's ctx.compact() aborts a failed run before Pi can
+			// retry it or reach agent_before_settle. Resuming would resend the
+			// failing request forever, so a model error ends the goal here too.
+			if (failedTurn) {
+				fail(goal, "hit a model error and its run was interrupted. Check the Pi error.");
+				return;
+			}
+		} else if (!goal.reachedSettlement) {
 			fail(goal, "failed before settlement. Check the Pi error.");
 			return;
 		}
