@@ -71,7 +71,7 @@ printf '#!/bin/sh\n[ "$1" = version ]\n' > "$MX_TARGET_DIR/release/mx"
 			HOME: home, MX_DB: join(home, "mx.db"), PI_CODING_AGENT_DIR: agent,
 			MX_TARGET_DIR: join(home, "target"), FIXTURE_REPO: repo,
 			OS_NAME: "Darwin", CPU: "arm64", TRIPLE: "aarch64-apple-darwin",
-			RELEASE: "0.1.1", REPORTED_VERSION: "0.1.1",
+			RELEASE: "0.1.2", REPORTED_VERSION: "0.1.2",
 			PATH: [shim, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter), ...extra,
 		},
 		encoding: "utf8",
@@ -99,7 +99,7 @@ test("core install ships model-free mx without Go, Node or Pi", t => {
 	assert.ok(!existsSync(join(f.home, "mx.db")));
 	assert.ok(!existsSync(join(f.home, "cargo-ran")));
 	assert.ok(existsSync(join(f.home, "ran")));
-	assert.match(readFileSync(join(f.home, "downloads"), "utf8"), /v0\.1\.1\/mx-aarch64-apple-darwin\n/);
+	assert.match(readFileSync(join(f.home, "downloads"), "utf8"), /v0\.1\.2\/mx-aarch64-apple-darwin\n/);
 });
 
 test("--semantic selects the pinned binary for each supported Unix host", t => {
