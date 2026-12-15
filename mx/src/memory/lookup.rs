@@ -326,20 +326,46 @@ struct Ranking {
     semantic: Option<String>,
 }
 
+/// Per-field cap for hit text. Issue notes can grow to megabytes through
+/// appended notes; a hit is a pointer to its source, not a copy of it.
+const HIT_TEXT_LIMIT: usize = 2_000;
+
+fn bounded(value: &Value, source: &str) -> Value {
+    let Some(s) = value.as_str().filter(|s| s.len() > HIT_TEXT_LIMIT) else {
+        return value.clone();
+    };
+    let mut end = HIT_TEXT_LIMIT;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    json!(format!(
+        "{}... [{} bytes truncated; full text in {source}]",
+        &s[..end],
+        s.len() - end
+    ))
+}
+
 fn hit(v: &Value, id: &str, revision: i64, source: &str, archive: bool) -> Value {
     let knowledge = revision > 0;
+    let field = |name: &str| bounded(&json!(text(v, name)), source);
     let mut hit = json!({"id":id,"revision":revision,"kind":v["kind"],"source":source,
-        "claim":text(v,if knowledge {"claim"} else {"text"}),
-        "rationale":text(v,"rationale"),"applies_when":text(v,"applies_when")});
+        "claim":field(if knowledge {"claim"} else {"text"}),
+        "rationale":field("rationale"),"applies_when":field("applies_when")});
     if !text(v, "project").is_empty() {
         hit["project"] = v["project"].clone();
     }
     if !knowledge && !text(v, "title").is_empty() {
-        hit["title"] = v["title"].clone();
+        hit["title"] = field("title");
     }
     if archive {
         hit["historical"] = json!(true);
-        hit["metadata"] = if knowledge { v } else { &v["metadata"] }.clone();
+        let mut metadata = if knowledge { v } else { &v["metadata"] }.clone();
+        if let Some(fields) = metadata.as_object_mut() {
+            for value in fields.values_mut() {
+                *value = bounded(value, source);
+            }
+        }
+        hit["metadata"] = metadata;
     }
     hit
 }

@@ -97,6 +97,34 @@ fn missing_store_never_created_or_migrated() {
 }
 
 #[test]
+fn archive_hits_bound_long_issue_text() {
+    let (e, id) = setup();
+    let notes = "orchid ledger entry ".repeat(10_000);
+    let description = "é".repeat(3_000);
+    e.ok(&[
+        "update",
+        &id,
+        "--notes",
+        &notes,
+        "--description",
+        &description,
+    ]);
+    publish(&e);
+    let hit = archive(&e, &id)["hits"][0].clone();
+    let source = format!("issue:{id}");
+    for text in [&hit["metadata"]["notes"], &hit["claim"]] {
+        let text = text.as_str().unwrap();
+        assert!(
+            text.len() < 2_100,
+            "unbounded hit text: {} bytes",
+            text.len()
+        );
+        assert!(text.ends_with(&format!("truncated; full text in {source}]")));
+    }
+    assert_eq!(hit["metadata"]["status"], "open");
+}
+
+#[test]
 fn archive_falls_back_to_current_source_then_refreshes() {
     let (e, id) = setup();
     let dir = e.db.with_file_name("mx.db.memory-rust-v1");
