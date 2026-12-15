@@ -1,6 +1,6 @@
 [package]
 name = "mx"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license = "MIT"
 description = "Mission store: a bd-compatible CLI over one SQLite file"
