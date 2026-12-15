@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -27,7 +27,7 @@ test("installed Pi mission-goal error handling", async t => {
 		'process.stdout.write(import.meta.resolve("@earendil-works/pi-ai"))'], { cwd: dirname(runtime.declaration), encoding: "utf8" });
 	const { fauxAssistantMessage, fauxProvider }: typeof import("@earendil-works/pi-ai") = await import(aiUrl);
 
-	async function fixture(t: TestContext, retry = false) {
+	async function fixture(t: TestContext, retry = false, extension?: string) {
 		const dir = mkdtempSync(join(tmpdir(), "mission-goal-"));
 		const dbPath = join(dir, "mx.db");
 		const previous = process.env.MX_DB;
@@ -46,9 +46,11 @@ test("installed Pi mission-goal error handling", async t => {
 			modelsStorePath: join(dir, "models-store"), allowModelNetwork: false, refreshOnCreate: false });
 		const faux = fauxProvider({ provider: "openai", models: [{ id: "goal-fixture" }], tokensPerSecond: 1000000 });
 		modelRuntime.registerNativeProvider(faux.provider);
+		const extra = extension ? [join(dir, "extension.ts")] : [];
+		if (extension) writeFileSync(extra[0], extension);
 		const loader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, noExtensions: true,
 			noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
-			additionalExtensionPaths: [fileURLToPath(new URL("../adapters/pi/extensions/mission-goal/index.ts", import.meta.url))] });
+			additionalExtensionPaths: [fileURLToPath(new URL("../adapters/pi/extensions/mission-goal/index.ts", import.meta.url)), ...extra] });
 		await loader.reload();
 		assert.deepEqual(loader.getExtensions().errors, []);
 		const sm = SessionManager.inMemory();
@@ -98,6 +100,25 @@ test("installed Pi mission-goal error handling", async t => {
 		assert.equal(faux.state.callCount, 2);
 		assert.deepEqual(errors, []);
 		assert.match(notifications.at(-1) ?? "", /Mission goal complete/);
+	});
+
+	// pi-toolkit's context-budget compacts at agent_end. The compaction aborts the
+	// failed run, so Pi neither retries it nor reaches agent_before_settle.
+	await t.test("mission goal stops when compaction interrupts a rate-limited run", async t => {
+		const compactor = 'export default pi => pi.on("agent_end", (_event, ctx) => ctx.compact({}));\n';
+		const { session, faux, db, notifications, errors, queryStatus } = await fixture(t, true, compactor);
+		const rateLimit = "429 rate_limit_error: This request would exceed your account's rate limit. Please try again later.";
+		faux.setResponses(Array.from({ length: 5 }, () => fauxAssistantMessage("", { stopReason: "error", errorMessage: rateLimit })));
+		await session.prompt("/mission-goal");
+		for (let i = 0; i < 200 && !notifications.some(n => n.startsWith("Mission goal stopped")); i++) {
+			await new Promise(resolve => setTimeout(resolve, 10));
+		}
+		await session.waitForIdle();
+		assert.equal(faux.state.callCount, 1);
+		assert.deepEqual(errors, []);
+		assert.match(notifications.find(n => n.startsWith("Mission goal stopped")) ?? "", /model error/);
+		assert.equal(await queryStatus(), "Mission goal off.");
+		assert.equal(db.prepare("select status from issues where id = ?").get(mission)?.status, "open");
 	});
 
 	await t.test("Escape cancels the turn without disarming the goal", async t => {
