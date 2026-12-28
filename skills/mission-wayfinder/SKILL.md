@@ -122,7 +122,7 @@ Never answer the human's side of a grilling yourself.
   question.
 - **`wf:research`** (AFK). A fact a decision waits on, living outside this
   conversation: vendor docs, upstream source, AWS/k8s behavior, other repos, past
-  missions. Resolved by a background subagent (see **Research workers**).
+  missions. Resolved by a background research worker (see **Research workers**).
 - **`wf:prototype`** (HITL). "How should it look / behave" is the real question.
   Build a cheap throwaway artifact to react to: a rendered manifest, a stub
   module, a sample tfvars, a rough doc outline, an HTML state-machine toy. Put it
@@ -246,6 +246,12 @@ When the frontier is empty and **Not yet specified** is empty, go to **Arrive**.
 ## Research workers
 
 Research is the one type you fan out. For each `wf:research` ticket:
+
+Inside a Herdr terminal (`HC_TERMINAL_ID` set) with the `herdr-research` skill
+installed, load it and use its `scripts/launch.sh <ticket-id>...` instead of
+steps 1-2: it claims each ticket, writes `/tmp/wf-research/<ticket-id>/TASK.md`
+with the same rules, and starts one visible Pi worker per ticket. Its
+verify-and-record steps match steps 3-4 below. Otherwise:
 
 1. Claim it, then `mkdir -p /tmp/wf-research/<ticket-id>`.
 2. Use `subagent` with `agent: "scout"`,
