@@ -686,6 +686,18 @@ test("/continue carries model, thinking level and Ops Mode", async () => {
 	]);
 });
 
+test("/continue carries Ops Mode lead profile", async () => {
+	const h = harness({
+		reply: "<handover>## Goal\nZ</handover>",
+		prior: [{ type: "custom", customType: "ops-mode", data: { enabled: true, lead: true } }],
+	});
+	await h.run();
+	assert.deepEqual(h.seeded, [
+		{ customType: "next-carry", data: { model: { provider: "my-gateway", id: "claude-opus-5-5" }, thinkingLevel: "xhigh" } },
+		{ customType: "ops-mode", data: { enabled: true, lead: true } },
+	]);
+});
+
 test("/continue does not seed Ops Mode when it was turned off", async () => {
 	const h = harness({ reply: "<handover>## Goal\nZ</handover>", ops: false });
 	await h.run();

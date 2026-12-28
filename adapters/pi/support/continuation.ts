@@ -203,9 +203,16 @@ export function parseCarry(data: unknown): Carry | null {
 	return { model: { provider: m.provider, id: m.id }, thinkingLevel };
 }
 
+export type OpsModeCarry = { enabled: true; lead?: true };
+
+export function parseOpsModeCarry(data: unknown): OpsModeCarry | null {
+	if (typeof data !== "object" || data === null) return null;
+	if (!("enabled" in data) || data.enabled !== true) return null;
+	return "lead" in data && data.lead === true ? { enabled: true, lead: true } : { enabled: true };
+}
+
 export function opsModeEnabled(entries: unknown[]): boolean {
-	const data = latestCustom(entries, OPS_ENTRY_TYPE);
-	return typeof data === "object" && data !== null && "enabled" in data && data.enabled === true;
+	return parseOpsModeCarry(latestCustom(entries, OPS_ENTRY_TYPE)) !== null;
 }
 
 export type AutoHandoverState = { enabled: boolean } & ({ thresholdPercent: number } | { thresholdTokens: number });
@@ -700,7 +707,7 @@ export function registerContinuation(pi: ExtensionAPI, options: ContinueRegistra
 
 		const latestEntries = ctx.sessionManager.getBranch();
 		const carry = carryOf(ctx);
-		const ops = opsModeEnabled(latestEntries);
+		const ops = parseOpsModeCarry(latestCustom(latestEntries, OPS_ENTRY_TYPE));
 		const autoHandover = parseAutoHandoverState(latestCustom(latestEntries, AUTO_HANDOVER_ENTRY_TYPE));
 		if (!guardedGate(request, ctx, "source or safety state changed before session replacement")) {
 			return stayed(request, "unsafe", "Source or safety state changed before session replacement.");
@@ -740,7 +747,7 @@ export function registerContinuation(pi: ExtensionAPI, options: ContinueRegistra
 				}
 				sm.appendCustomEntry(CARRY_ENTRY_TYPE, carry);
 				if (autoHandover) sm.appendCustomEntry(AUTO_HANDOVER_ENTRY_TYPE, autoHandover);
-				if (ops) sm.appendCustomEntry(OPS_ENTRY_TYPE, { enabled: true });
+				if (ops) sm.appendCustomEntry(OPS_ENTRY_TYPE, ops);
 				goalTransferred = seedGoal?.(sm) === true;
 			},
 			withSession: async (next) => {
