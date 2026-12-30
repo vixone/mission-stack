@@ -267,9 +267,18 @@ fn in_mission(db: &Connection, row: &Value, knowledge: bool, mission: &str) -> R
     Ok(false)
 }
 
+static MISSION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^mission-[a-zA-Z0-9-]+(\.[0-9]+)*$").unwrap());
+
+fn archive_issues(q: &str) -> HashSet<&str> {
+    q.split_whitespace()
+        .map(|token| token.trim_matches(|c: char| c.is_ascii_punctuation()))
+        .map(|token| token.strip_prefix("issue:").unwrap_or(token))
+        .filter(|token| MISSION.is_match(token))
+        .collect()
+}
+
 fn exact(db: &Connection, q: &str) -> Result<Option<(&'static str, String)>> {
-    static MISSION: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^mission-[a-zA-Z0-9-]+(\.[0-9]+)*$").unwrap());
     if MISSION.is_match(q) {
         return Ok(Some(("key=?1", format!("issue:{q}"))));
     }
@@ -298,6 +307,7 @@ fn exact(db: &Connection, q: &str) -> Result<Option<(&'static str, String)>> {
 }
 
 struct Ranked {
+    named_issue: bool,
     score: f64,
     key: String,
     revision: i64,
@@ -454,8 +464,24 @@ fn rank(db: &Connection, req: &Request, registry: &Registry, limit: usize) -> Re
     }
     let archive = req.mode == "archive";
     let brief = req.mode == "brief";
-    let query = Query::new(q);
-    let direct = exact(db, q)?;
+    let mut query = Query::new(q);
+    let named = if archive {
+        archive_issues(q)
+    } else {
+        HashSet::new()
+    };
+    // A leading issue:ID followed by prose is not a literal key.
+    let direct = if !named.is_empty() && q.starts_with("issue:") && q.contains(char::is_whitespace)
+    {
+        None
+    } else {
+        exact(db, q)?
+    };
+    // Every issue body starts with its ID. Keep it discoverable even when
+    // the reference falls past the text query's 48-term limit.
+    if !named.is_empty() && direct.is_none() && !query.expression.contains("\"mission\"") {
+        query.expression.push_str(" OR \"mission\"");
+    }
     let is_exact = direct.is_some();
     let guidance = if archive {
         None
@@ -521,7 +547,8 @@ fn rank(db: &Connection, req: &Request, registry: &Registry, limit: usize) -> Re
             }
         };
         let f = query.features(row.get_ref(2)?.as_str()?);
-        let admitted = is_exact || f.admit(brief, cosine);
+        let named_issue = key.starts_with("issue:") && named.contains(id);
+        let admitted = is_exact || named_issue || f.admit(brief, cosine);
         if req.diagnostic {
             let reason = if admitted {
                 "admitted"
@@ -542,14 +569,23 @@ fn rank(db: &Connection, req: &Request, registry: &Registry, limit: usize) -> Re
             return Ok(());
         }
         let revision = v["revision"].as_i64().unwrap_or(0);
-        let score = f.score(cosine)
-            + if !project.is_empty() && project == req.project {
-                0.08
-            } else {
-                0.0
-            };
+        let boost = if !project.is_empty() && project == req.project {
+            0.08
+        } else {
+            0.0
+        };
+        let score = if is_exact {
+            1.0
+        } else if archive {
+            // Whole-record coverage favors epics with years of notes. FTS5
+            // weights rare terms and normalizes for document length.
+            -row.get::<_, f64>(4)? * (1.0 + boost)
+        } else {
+            f.score(cosine) + boost
+        };
         best.push(Ranked {
-            score: if is_exact { 1.0 } else { score },
+            named_issue,
+            score,
             // Compare the namespace + ID + separator before comparing revision.
             // Comparing raw keys across IDs but numeric revisions within an ID
             // creates a cycle for repeat:1, repeat:2 and repeat:1:1.
@@ -563,6 +599,9 @@ fn rank(db: &Connection, req: &Request, registry: &Registry, limit: usize) -> Re
             payload: v,
         });
         best.sort_by(|a, b| {
+            if a.named_issue != b.named_issue {
+                return b.named_issue.cmp(&a.named_issue);
+            }
             if !is_exact && a.score != b.score {
                 return b.score.total_cmp(&a.score);
             }
@@ -587,7 +626,7 @@ fn rank(db: &Connection, req: &Request, registry: &Registry, limit: usize) -> Re
             "latest AND project IN ('',?2)"
         };
         let mut stmt = db.prepare(&format!(
-            "SELECT key,payload,e.body,latest FROM search JOIN entries e ON e.seq=search.rowid
+            "SELECT key,payload,e.body,latest,bm25(search) FROM search JOIN entries e ON e.seq=search.rowid
              WHERE search MATCH ?1 AND {scope} ORDER BY bm25(search),key"
         ))?;
         let mut rows = if archive {

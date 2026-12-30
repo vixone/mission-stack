@@ -97,6 +97,49 @@ fn missing_store_never_created_or_migrated() {
 }
 
 #[test]
+fn archive_prioritizes_a_named_child_even_below_the_text_threshold() {
+    let (e, parent) = setup();
+    let child = e.child(&parent, "[decision] Orchard hours");
+    let prose = "approval window duration observation owner policy rollout gate";
+    e.ok(&["note", &parent, &format!("{child} {prose}")]);
+    let query = format!("{prose} ({child})");
+    assert_eq!(archive(&e, &query)["hits"][0]["id"], child);
+    publish(&e);
+    for q in [query, format!("issue:{child} {prose}")] {
+        let result = archive(&e, &q);
+        assert_eq!(result["hits"][0]["id"], child);
+        assert_eq!(result["hits"][1]["id"], parent);
+        let scoped = e.json(&[
+            "memory", "lookup", "--mode", "archive", "--query", &q, "--json",
+        ]);
+        assert_eq!(scoped["hits"], json!([]));
+    }
+}
+
+#[test]
+fn archive_ranks_focused_matches_above_scattered_note_terms() {
+    let (e, parent) = setup();
+    let orchid = e.child(&parent, "Orchid rollout approval");
+    let tulip = e.child(&parent, "Tulip rollout approval");
+    // Model a shared workflow. Without background tickets, "window" is
+    // the only rare word and the epic is its only match.
+    for topic in ["rose", "lily", "iris", "poppy", "daisy"] {
+        e.child(&parent, &format!("{topic} rollout approval window"));
+    }
+    let filler = "unrelated material ".repeat(1000);
+    e.ok(&[
+        "note",
+        &parent,
+        &format!("orchid tulip {filler} rollout approval window"),
+    ]);
+    publish(&e);
+    for (topic, expected) in [("orchid", orchid), ("tulip", tulip)] {
+        let result = archive(&e, &format!("{topic} rollout approval window"));
+        assert_eq!(result["hits"][0]["id"], expected);
+    }
+}
+
+#[test]
 fn archive_hits_bound_long_issue_text() {
     let (e, id) = setup();
     let notes = "orchid ledger entry ".repeat(10_000);
